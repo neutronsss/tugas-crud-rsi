@@ -1,0 +1,14 @@
+# Mengabaikan Environment Variables (PENTING!)
+.env
+
+# Mengabaikan folder Virtual Environment
+.venv/
+env/
+venv/
+
+# Mengabaikan file cache Python
+__pycache__/
+*.pyc
+
+# Mengabaikan database lokal SQLite (jika nantinya ada)
+*.db

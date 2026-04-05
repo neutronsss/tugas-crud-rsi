@@ -3,15 +3,20 @@
 FILE: .\database.py
 ==================================================
 
-from sqlalchemy import create_all_engine
+import os
+from dotenv import load_dotenv
+from sqlalchemy import create_engine # <-- Diperbaiki
 from sqlalchemy.orm import sessionmaker
 
-SQLALCHEMY_DATABASE_URL = "postgresql://postgres:password@localhost:5432/event_rsi"
+# load file .env
+load_dotenv()
 
-engine = create_all_engine(SQLALCHEMY_DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+# ambil URL dari .env
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
 
-# mendapatkan session database di endpoint
+engine = create_engine(SQLALCHEMY_DATABASE_URL)
+SessionLocal = sessionmaker(bind=engine)
+
 def get_db():
     db = SessionLocal()
     try:
@@ -48,6 +53,21 @@ with open(output_file, "w", encoding="utf-8") as outfile:
                 outfile.write("\n")
 
 print(f"Berhasil! Semua kode sudah digabung ke {output_file}")
+
+==================================================
+FILE: .\main.py
+==================================================
+
+from fastapi import FastAPI
+from app.controllers import event_controller
+
+app = FastAPI(title="Event RSI API")
+
+app.include_router(event_controller.router)
+
+@app.get("/")
+def read_root():
+    return {"message": "API siap digunakan"}
 
 ==================================================
 FILE: .\app\models.py
@@ -145,6 +165,67 @@ class Log(Base):
     account = relationship("Account", back_populates="logs")
 
 ==================================================
+FILE: .\app\controllers\event_controller.py
+==================================================
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from typing import List
+
+from app.schemas.event_schema import EventCreate, EventResponse
+from app.services.event_services import EventService
+from database import get_db
+
+router = APIRouter(prefix="/api/events", tags=["events"])
+event_service = EventService()
+
+@router.get("/", response_model=List[EventResponse])
+def get_events(db: Session = Depends(get_db)):
+    return event_service.get_all_events(db)
+
+@router.get("/{event_id}", response_model=EventResponse)
+def get_event(event_id: int, db: Session = Depends(get_db)):
+    return event_service.get_event_by_id(db, event_id)
+
+@router.post("/", response_model=EventResponse, status_code=201)
+def create_event(event: EventCreate, db: Session = Depends(get_db)):
+    return event_service.create_event(db, event)
+
+@router.delete("/{event_id}")
+def delete_event(event_id: int, db: Session = Depends(get_db)):
+    event_service.delete_event(db, event_id)
+    return {"message": "Event deleted successfully"}
+
+==================================================
+FILE: .\app\repositories\event_repository.py
+==================================================
+
+from sqlalchemy.orm import Session
+from app.models import Event
+from app.schemas.event_schema import EventCreate
+
+class EventRepository:
+    def ger_all(self, db: Session):
+        return db.querry(Event).all()
+    
+    def get_by_id(self, db: Session, event_id: int):
+        return db.query(Event).filter(Event.id == event_id).first()
+    
+    def create(self, db: Session, event: EventCreate):
+        db_event = Event(**event.model_dump())
+        db.add(db_event)
+        db.commit()
+        db.refresh(db_event)
+        return db_event
+    
+    def delete(self, db: Session, db_event: Event):
+        db.delete(db_event)
+        db.commit()
+        return True
+    
+
+
+==================================================
 FILE: .\app\schemas\event_schema.py
 ==================================================
 
@@ -173,3 +254,35 @@ class EventResponse(EventBase):
     class Config:
         from_attributes = True
 
+
+==================================================
+FILE: .\app\services\event_services.py
+==================================================
+
+from sqlalchemy.orm import Session
+from fastapi import HTTPException
+from app.repositories.event_repository import EventRepository
+from app.schemas.event_schema import EventCreate
+
+# inisialisasi repository
+event_repo = EventRepository()
+
+class EventService:
+    def get_all_events(self, db: Session):
+        return event_repo.get_all(db)
+    
+    def get_event_by_id(self, db: Session, event_id: int):
+        event = event_repo.get_by_id(db, event_id)
+        if not event:
+            raise HTTPException(status_code=404, detail="Event not found")
+        return event
+    
+    def create_event(self, db: Session, event: EventCreate):
+        if event.ended_at <= event.started_at:
+            raise HTTPException(status_code=400, detail="Tanggal selesai harus lebih besar dari tanggal mulai")
+        return event_repo.create(db, event)
+    
+    def delete_event(self, db: Session, event_id: int):
+        event = self.get_event_by_id(db, event_id)
+        return event_repo.delete(db, event)
+    

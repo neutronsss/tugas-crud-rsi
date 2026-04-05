@@ -3,8 +3,8 @@ from app.models import Event
 from app.schemas.event_schema import EventCreate
 
 class EventRepository:
-    def ger_all(self, db: Session):
-        return db.querry(Event).all()
+    def get_all(self, db: Session):
+        return db.query(Event).all()
     
     def get_by_id(self, db: Session, event_id: int):
         return db.query(Event).filter(Event.id == event_id).first()
